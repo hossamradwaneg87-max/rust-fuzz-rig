@@ -1,1 +1,98 @@
+name: fuzz
 
+on:
+  schedule:
+    # Hourly. Public-repo runners are free, but there is no reason to run more
+    # often than this: a corpus needs time to be worth carrying forward.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Target to fuzz (blank = every target in fuzz/fuzz_targets)"
+        required: false
+        default: ""
+      minutes:
+        description: "Minutes per target"
+        required: false
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ github.event.inputs.target }}" ]; then
+            targets="${{ github.event.inputs.target }}"
+          else
+            targets="$(cd fuzz/fuzz_targets && ls *.rs | sed 's/\.rs$//' | tr '\n' ' ')"
+          fi
+          echo "targets: $targets"
+          json="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' $targets)"
+          echo "matrix={\"target\":$json}" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nightly toolchain
+        run: rustup toolchain install nightly --profile minimal --no-self-update
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked --version 0.13.2
+
+      - name: Restore corpus
+        uses: actions/cache/restore@v4
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: |
+            corpus-${{ matrix.target }}-
+
+      - name: Fuzz ${{ matrix.target }}
+        id: fuzz
+        shell: bash
+        env:
+          MINUTES: ${{ github.event.inputs.minutes || '5' }}
+        run: |
+          set -o pipefail
+          seconds=$(( MINUTES * 60 ))
+          echo "running ${{ matrix.target }} for ${seconds}s"
+          cargo +nightly fuzz run ${{ matrix.target }} -- \
+            -max_total_time="$seconds" \
+            -rss_limit_mb=2048 \
+            -print_final_stats=1 2>&1 | tail -60
+
+      - name: Save corpus
+        if: always() && steps.fuzz.outcome != 'cancelled'
+        uses: actions/cache/save@v4
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: corpus-${{ matrix.target }}-${{ github.run_id }}
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-${{ matrix.target }}-${{ github.run_id }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          if-no-files-found: ignore
+          retention-days: 90
