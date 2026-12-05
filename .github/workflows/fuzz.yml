@@ -79,7 +79,18 @@ jobs:
           cargo +nightly fuzz run ${{ matrix.target }} -- \
             -max_total_time="$seconds" \
             -rss_limit_mb=2048 \
-            -print_final_stats=1 2>&1 | tail -60
+            -print_final_stats=1 2>&1 | tee "fuzz-${{ matrix.target }}.log" | tail -60
+
+      - name: Record stats
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### ${{ matrix.target }}"
+            echo '```'
+            grep -E 'DONE|Done [0-9]+ runs|stat::|exec/s' "fuzz-${{ matrix.target }}.log" | tail -15 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save corpus
         if: always() && steps.fuzz.outcome != 'cancelled'
