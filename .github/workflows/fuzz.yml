@@ -14,7 +14,7 @@ on:
       minutes:
         description: "Minutes per target"
         required: false
-        default: "5"
+        default: "10"
 
 permissions:
   contents: read
@@ -37,7 +37,9 @@ jobs:
           if [ -n "${{ github.event.inputs.target }}" ]; then
             targets="${{ github.event.inputs.target }}"
           else
-            targets="$(cd fuzz/fuzz_targets && ls *.rs | sed 's/\.rs$//' | tr '\n' ' ')"
+            # canary is deliberately broken and excluded from the schedule; run it
+            # with a manual dispatch and target=canary.
+            targets="$(cd fuzz/fuzz_targets && ls *.rs | sed 's/\.rs$//' | grep -vx canary | tr '\n' ' ' || true)"
           fi
           echo "targets: $targets"
           json="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' $targets)"
@@ -59,6 +61,20 @@ jobs:
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked --version 0.13.2
 
+      - name: Prepare seed corpus
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            serde_qs)     crate=serde_qs;     version=1.1.3 ;;
+            wkt)          crate=wkt;          version=0.15.0 ;;
+            bytesize)     crate=bytesize;     version=2.7.0 ;;
+            configparser) crate=configparser; version=3.3.0 ;;
+            *) echo "no seed source for $TARGET"; exit 0 ;;
+          esac
+          python3 scripts/seeds.py "$crate" "$version" "fuzz/seeds/$TARGET"
+
       - name: Restore corpus
         uses: actions/cache/restore@v4
         with:
@@ -71,12 +87,13 @@ jobs:
         id: fuzz
         shell: bash
         env:
-          MINUTES: ${{ github.event.inputs.minutes || '5' }}
+          MINUTES: ${{ github.event.inputs.minutes || '10' }}
         run: |
           set -o pipefail
           seconds=$(( MINUTES * 60 ))
           echo "running ${{ matrix.target }} for ${seconds}s"
-          cargo +nightly fuzz run ${{ matrix.target }} -- \
+          cargo +nightly fuzz run ${{ matrix.target }} fuzz/corpus/${{ matrix.target }} -- \
+            fuzz/seeds/${{ matrix.target }} \
             -max_total_time="$seconds" \
             -rss_limit_mb=2048 \
             -print_final_stats=1 2>&1 | tee "fuzz-${{ matrix.target }}.log" | tail -60
