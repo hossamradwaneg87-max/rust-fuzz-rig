@@ -44,3 +44,10 @@ path = "fuzz_targets/configparser.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "canary"
+path = "fuzz_targets/canary.rs"
+test = false
+doc = false
+bench = false
