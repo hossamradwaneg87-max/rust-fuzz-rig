@@ -15,6 +15,8 @@ fuzz_target!(|data: &[u8]| {
     let _ = serde_qs::from_str::<BTreeMap<String, String>>(s);
     let _ = serde_qs::from_str::<BTreeMap<String, Vec<String>>>(s);
 
-    // Depth and parameter limits, which are the guard rails for hostile input.
-    let _ = serde_qs::Config::new(5, 100).deserialize_str::<serde_json::Value>(s);
+    // Depth limit, which is the guard rail for hostile nesting.
+    let _ = serde_qs::Config::new()
+        .max_depth(5)
+        .deserialize_str::<serde_json::Value>(s);
 });
