@@ -1,0 +1,7 @@
+# The rig is the fuzz project in `fuzz/`. This manifest exists so that
+# `cargo fuzz` finds a cargo project at the repository root; the fuzz crate is
+# its own workspace.
+[workspace]
+members = []
+exclude = ["fuzz"]
+resolver = "2"
