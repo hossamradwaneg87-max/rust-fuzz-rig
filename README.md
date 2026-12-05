@@ -13,6 +13,7 @@ accumulates, and any crashing input is saved as a workflow artifact.
 | `wkt` | [`wkt`](https://crates.io/crates/wkt) | well-known text geometry |
 | `bytesize` | [`bytesize`](https://crates.io/crates/bytesize) | byte-size strings, plus display round-trip |
 | `configparser` | [`configparser`](https://crates.io/crates/configparser) | INI documents |
+| `canary` | none | a deliberate panic, to prove the crash path works |
 
 Each target is a plain `fuzz_target!` that feeds the input to the crate's public
 parsing entry point and throws the result away. Nothing here is crate-specific
@@ -27,7 +28,26 @@ cargo +nightly fuzz run serde_qs
 ```
 
 In Actions, the `fuzz` workflow runs hourly and on manual dispatch. Dispatch
-accepts a `target` (blank means all of them) and a `minutes` budget per target.
+accepts a `target` (blank means all of them) and a `minutes` budget per target,
+10 by default. Four targets in parallel cost about 12 minutes of wall clock per
+run: roughly a minute of setup and build, then the budget itself.
+
+Each target starts from a seed corpus built from its own crate's tests, so it
+begins near valid input rather than from nothing. `scripts/seeds.py` downloads
+the published crate, pulls the string literals out of its tests, examples and
+inline test module, and writes them into `fuzz/seeds/<target>`. The corpus
+directory `fuzz/corpus/<target>` is carried between runs by the Actions cache.
+
+## The canary
+
+`canary` is deliberately broken: it panics on a magic input that libFuzzer
+reaches in seconds. It exists to prove the reporting path end to end - crash
+found, input saved as an artifact, input reproducible - and it is excluded from
+the scheduled matrix, so a normal run stays green. Run it on purpose:
+
+```
+gh workflow run fuzz -f target=canary -f minutes=1
+```
 
 ## Adding a target
 
