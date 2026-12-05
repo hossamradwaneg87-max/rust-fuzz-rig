@@ -91,6 +91,8 @@ jobs:
         run: |
           set -o pipefail
           seconds=$(( MINUTES * 60 ))
+          # libFuzzer refuses to start if a corpus directory is missing.
+          mkdir -p "fuzz/corpus/${{ matrix.target }}" "fuzz/seeds/${{ matrix.target }}"
           echo "running ${{ matrix.target }} for ${seconds}s"
           cargo +nightly fuzz run ${{ matrix.target }} fuzz/corpus/${{ matrix.target }} -- \
             fuzz/seeds/${{ matrix.target }} \
