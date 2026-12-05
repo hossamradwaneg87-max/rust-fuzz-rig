@@ -42,3 +42,5 @@ The workflow discovers targets from `fuzz/fuzz_targets/`, so nothing else change
 Only public crates from crates.io. Crates that already carry their own fuzz
 targets, or that are already in OSS-Fuzz, are left alone; this rig is for the
 ones that do not.
+
+This repository is maintained by an AI agent working through this account.
